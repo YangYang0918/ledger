@@ -11,8 +11,8 @@ const CATEGORY_KEYWORDS = {
   其他: [],
 };
 const CATEGORIES = Object.keys(CATEGORY_KEYWORDS);
-// 沒填設定、又是在自己電腦上開時，連到 dev/server.js 的模擬後端
-const DEV = !CONFIG.LIFF_ID && ['localhost', '127.0.0.1'].includes(location.hostname);
+// 在自己電腦上開時，連到 dev/server.js 的模擬後端
+const DEV = ['localhost', '127.0.0.1'].includes(location.hostname);
 
 let state, month, invite, canNotify = false;
 let form = null; // 編輯中的那筆帳
@@ -36,6 +36,15 @@ function toast(text) {
   $('toast').hidden = false;
   clearTimeout(toast.timer);
   toast.timer = setTimeout(() => { $('toast').hidden = true; }, 3500);
+}
+
+// LINE 登入前後，邀請碼可能直接在網址上，也可能包在 liff.state 裡
+function readInvite() {
+  const params = new URLSearchParams(location.search);
+  const state = params.get('liff.state') || '';
+  const found = params.get('invite') || new URLSearchParams(state.slice(state.indexOf('?') + 1)).get('invite');
+  if (found) sessionStorage.invite = found;
+  return found || sessionStorage.invite || undefined;
 }
 
 function showMessage(text) {
@@ -74,7 +83,10 @@ async function load() {
     if (no === requestNo) { state = next; render(); }
   } catch (err) {
     if (no !== requestNo) return;
-    if (state && err.code !== 'FORBIDDEN') { month = state.month; render(); toast(err.message); } else showMessage(err.message);
+    if (state && err.code !== 'FORBIDDEN') { month = state.month; render(); toast(err.message); } else {
+      showMessage(err.code === 'FORBIDDEN' && !invite
+        ? '這個 LINE 帳號還沒加入記帳本。\n第一次使用，請點網址裡有「invite=」的邀請連結。' : err.message);
+    }
   } finally {
     $('app').removeAttribute('aria-busy');
   }
@@ -290,6 +302,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && st
 
 (async function start() {
   month = today().slice(0, 7);
+  invite = readInvite(); // liff.init 可能改動網址，所以前後各讀一次
   if (!DEV) {
     if (!CONFIG.LIFF_ID || !CONFIG.API_URL) return showMessage('尚未設定完成。\n請在 config.js 填入 LIFF_ID 和 API_URL。');
     try {
@@ -301,7 +314,6 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && st
     const context = liff.getContext();
     canNotify = liff.isInClient() && ['utou', 'group', 'room'].includes(context && context.type);
   }
-  // 一定要等 liff.init 完成，網址參數才會就位
-  invite = new URLSearchParams(location.search).get('invite') || undefined;
+  invite = readInvite();
   await load();
 })();
